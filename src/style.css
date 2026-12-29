@@ -404,3 +404,23 @@ input {
 .toast.show {
   opacity: 1;
 }
+
+[hidden] { display: none !important; }
+.save-row { margin-bottom: 12px; }
+#saveTools { flex-wrap: wrap; }
+#pauseGame { display: block; margin: 6px auto; }
+#restoreDialog {
+  max-width: min(420px, 92vw);
+  border: 1px solid var(--border);
+  padding: 20px;
+  color: #f5f3ff;
+  background: #171529;
+  border-radius: 20px;
+}
+#restoreDialog::backdrop { background: #060813b8; }
+#restoreDialog h2 { font-size: 18px; margin: 0; }
+#restoreSummary { font-size: 14px; line-height: 1.8; white-space: pre-line; overflow-wrap: anywhere; }
+#speechBox { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  .handheld, .btn, .toast, .led-dot, .bar-fill { animation: none; transition: none; }
+}

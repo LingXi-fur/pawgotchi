@@ -2,7 +2,7 @@
 
 # 🐾 PawGotchi · 掌上电子兽崽养成机
 
-**零框架 · 零运行时依赖 · 极致轻量化（~13 kB gzip）复古透明果冻掌机 Furry 电子宠物**  
+**零框架 · 零运行时依赖 · 轻量复古透明果冻掌机 Furry 电子宠物**
 领养自定义毛色与异瞳的像素小兽崽，喂珍珠奶茶、摸头 Boop、刷毛、玩内置 8-bit 接星星小游戏，三阶进化戴皇冠，一键保存领养证书 PNG 与云串门链接 ✨
 
 [![立即领养](https://img.shields.io/badge/🐾_在线领养电子兽崽-PawGotchi-8b5cf6?style=for-the-badge)](https://lingxi-fur.github.io/pawgotchi/)
@@ -10,6 +10,12 @@
 [![LingXi总站](https://img.shields.io/badge/🌐_全部开源项目总站-LingXi_Furry-111827?style=for-the-badge)](https://lingxi-fur.github.io/)
 
 </div>
+
+## v1.1 换机与串门
+
+- 在原设备点「导出存档」，将 JSON 文件带到新设备，在「恢复存档」里核对名字、经验、最高分。确认后可在下次编辑或照料前撤销。备份含养成进度和时间，建议自己保存。
+- 朋友的串门链接只用于预览。选择「套用这个造型」并确认可带回名字、物种和毛色，保留自己的经验值、最高分及掌机设置。
+- 小游戏可暂停。掌机离开视口或切到后台会停画，开启减少动态效果后待机不循环绘制。
 
 ---
 

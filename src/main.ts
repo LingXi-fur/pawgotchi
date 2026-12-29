@@ -1,4 +1,5 @@
 import './style.css'
+import { MAX_BACKUP_SIZE, parseBackup, readPet, serializeBackup, wearLook } from './core/petBackup'
 import {
   isSfxMuted,
   setSfxMuted,
@@ -39,6 +40,7 @@ const HUB_URL = 'https://lingxi-fur.github.io/'
 const LOGO_URL = `${import.meta.env.BASE_URL}favicon.svg`
 
 let visitorMode = false
+let saveBlocked = false
 
 function loadInitialPet(): PetState {
   const m = window.location.hash.match(/pet=([A-Za-z0-9_-]+)/)
@@ -52,13 +54,14 @@ function loadInitialPet(): PetState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (raw) {
-      const parsed = JSON.parse(raw) as PetState
-      if (parsed && parsed.species) {
+      const parsed = readPet(JSON.parse(raw))
+      if (!parsed) saveBlocked = true
+      if (parsed) {
         return applyElapsedTime(parsed, Date.now())
       }
     }
   } catch {
-    // ignore storage errors
+    saveBlocked = true
   }
   return createDefaultPet('fox')
 }
@@ -81,11 +84,14 @@ const miniGame: MiniGameState = {
 const keysHeld = { left: false, right: false }
 
 function savePet() {
-  if (visitorMode) return
+  refresh()
+  if (visitorMode || saveBlocked) return
   try {
+    previousPet = null
+    undoRestore.hidden = true
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pet))
   } catch {
-    // ignore quota error
+    saveHint.textContent = '自动存档失败，关闭页面前请导出备份。'
   }
 }
 
@@ -123,10 +129,29 @@ root.innerHTML = `
     </header>
 
     <div id="visitorBanner" class="visitor-banner" style="display:none">
-      <span>✨ 你正在云串门参观好友的电子兽崽！点屏幕帮 TA 摸摸头，或领养属于自己的崽~</span>
-      <button id="btnAdoptMine" class="btn primary">🐾 回到/领养我的兽崽</button>
+      <span>串门预览 · 本次互动不会改写你或好友的存档。</span>
+      <button id="bringLook" class="btn">套用这个造型</button>
+      <button id="btnAdoptMine" class="btn primary">回到我的兽崽</button>
     </div>
 
+    <div class="row save-row">
+      <div id="saveTools" class="row">
+        <button id="exportPet" class="btn">导出存档</button>
+        <button id="importPet" class="btn">恢复存档</button>
+        <button id="undoRestore" class="btn" hidden>撤销替换</button>
+        <input id="backupPicker" type="file" accept=".json,application/json" hidden />
+        <span id="saveHint" class="sub" role="status">进度保存在当前浏览器，换机或清理数据前请备份。</span>
+      </div>
+      <input id="linkFallback" aria-label="串门链接" class="input" readonly hidden />
+    </div>
+    <dialog id="restoreDialog" aria-labelledby="restoreTitle">
+      <h2 id="restoreTitle"></h2>
+      <p id="restoreSummary"></p>
+      <div class="row">
+        <button class="btn" id="cancelRestore" autofocus>取消</button>
+        <button class="btn primary" id="confirmRestore">确认替换</button>
+      </div>
+    </dialog>
     <main class="layout">
       <!-- Left: Collectible Translucent Jelly Handheld -->
       <section id="handheld" class="handheld">
@@ -140,6 +165,7 @@ root.innerHTML = `
         </div>
 
         <div id="speechBox" class="speech"></div>
+        <button id="pauseGame" class="btn" hidden>暂停</button>
 
         <div class="hw-buttons">
           <div class="hw-btn-col">
@@ -203,7 +229,7 @@ root.innerHTML = `
         <div class="card">
           <h3>🧬 定制兽崽外观 & 掌机外壳</h3>
           <div class="row" style="margin-bottom:10px">
-            <input id="petNameInput" class="input" maxlength="14" style="flex:1;min-width:140px" placeholder="给你的电子兽崽起名..." />
+            <input id="petNameInput" aria-label="兽崽名字" class="input" maxlength="14" style="flex:1;min-width:140px" placeholder="给你的电子兽崽起名..." />
             <button id="btnLcdMode" class="btn">📺 全彩屏</button>
           </div>
 
@@ -223,7 +249,7 @@ root.innerHTML = `
     </main>
 
     <footer class="footer">
-      <div>🐾 <strong>PawGotchi v1.0</strong> — 零框架零运行时依赖 · 本地自动存档永不丢失 · 8-bit 纯 Web Audio 合成</div>
+      <div>🐾 <strong>PawGotchi v1.1</strong> — 零框架零运行时依赖 · 本地存档和换机备份 · 8-bit 纯 Web Audio 合成</div>
       <div class="row" style="gap:12px">
         <a href="${FEEDBACK_URL}" target="_blank" rel="noopener noreferrer" style="color:#d8b4fe;font-weight:800">💡 反馈 / 许愿新物种</a>
         <a href="${DISCUSSIONS_URL}" target="_blank" rel="noopener noreferrer">💬 晒崽交流区</a>
@@ -232,7 +258,7 @@ root.innerHTML = `
       </div>
     </footer>
   </div>
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status"></div>
 `
 
 const lcdCanvas = document.getElementById('lcdCanvas') as HTMLCanvasElement
@@ -272,6 +298,10 @@ function syncUI() {
   hwCenter.style.background = theme.btnB
   hwRight.style.background = theme.btnC
 
+  document.getElementById('saveTools')!.hidden = visitorMode
+  pauseButton.hidden = !miniGame.active
+  if (saveBlocked) saveHint.textContent = '无法读取原存档，已暂停自动保存。请先导出本次进度。'
+  refresh()
   visitorBanner.style.display = visitorMode ? 'flex' : 'none'
   speechBox.textContent = speechText
   document.getElementById('stageChip')!.textContent = stage.badge
@@ -336,6 +366,10 @@ function startMiniGame() {
   }
   pet.sleeping = false
   miniGame.active = true
+  pauseGame(false)
+  previousPet = null
+  undoRestore.hidden = true
+  handheldEl.scrollIntoView({ block: 'center', behavior: 'instant' })
   miniGame.petX = 120
   miniGame.score = 0
   miniGame.timeLeft = 20
@@ -348,6 +382,8 @@ function startMiniGame() {
 
 function finishMiniGame() {
   miniGame.active = false
+  pauseGame(false)
+  resetKeys()
   const out = applyMiniGameReward(pet, miniGame.score)
   pet = out.next
   speechText = out.message
@@ -470,6 +506,8 @@ lcdCanvas.addEventListener('pointermove', (e) => {
 })
 
 window.addEventListener('keydown', (e) => {
+  if (!miniGame.active || paused || e.target instanceof HTMLInputElement) return
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.preventDefault()
   if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') keysHeld.left = true
   if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') keysHeld.right = true
 })
@@ -478,8 +516,122 @@ window.addEventListener('keyup', (e) => {
   if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') keysHeld.right = false
 })
 
+// Full progress only travels via a local file. A visitor can copy appearance only.
+const restoreDialog = document.querySelector<HTMLDialogElement>('#restoreDialog')!
+const backupPicker = document.querySelector<HTMLInputElement>('#backupPicker')!
+const undoRestore = document.getElementById('undoRestore')!
+const saveHint = document.getElementById('saveHint')!
+let previousPet: PetState | null = null
+let proposed: PetState | null = null
+let sourceSnapshot: string | null = null
+
+function homePet(): PetState {
+  if (!visitorMode) return pet
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      const own = readPet(JSON.parse(raw))
+      if (!own) throw new Error('invalid save')
+      return applyElapsedTime(own, Date.now())
+    }
+  } catch {
+    throw new Error('unavailable save')
+  }
+  return createDefaultPet()
+}
+
+function proposeChange(imported?: PetState) {
+  if (miniGame.active) return showToast('请先结束小游戏')
+  try {
+    sourceSnapshot = localStorage.getItem(STORAGE_KEY)
+    const own = homePet()
+    const next = imported || wearLook(own, pet)
+    document.getElementById('restoreTitle')!.textContent = imported ? '恢复完整存档？' : '将造型带回家？'
+    document.getElementById('restoreSummary')!.textContent =
+      '当前 · ' + own.name + ' · ' + own.exp + ' EXP · 最高分 ' + own.highScore +
+      '\n变更后 · ' + next.name + ' · ' + next.exp + ' EXP · 最高分 ' + next.highScore + '\n' +
+      (imported ? '本机养成进度会被备份中的进度替换。' : '只带回名字、物种、毛色和眼睛，保留你的进度和掌机设置。') +
+      '下次照料或修改前可撤销。'
+    proposed = next
+    restoreDialog.showModal()
+  } catch {
+    showToast('无法读取当前存档，已保留原样')
+  }
+}
+
+function replaceOwn(next: PetState, undo: boolean) {
+  try {
+    if (localStorage.getItem(STORAGE_KEY) !== sourceSnapshot) {
+      return showToast('其他窗口改过存档，请刷新后重试')
+    }
+    const own = homePet()
+    const raw = JSON.stringify(next)
+    localStorage.setItem(STORAGE_KEY, raw)
+    sourceSnapshot = raw
+    previousPet = undo ? null : { ...own }
+  } catch {
+    showToast('存储不可用，未更改存档')
+    return
+  }
+  miniGame.active = false
+  pauseGame(false)
+  resetKeys()
+  fxList.length = 0
+  saveBlocked = false
+  visitorMode = false
+  window.history.replaceState(null, '', window.location.pathname)
+  pet = { ...next }
+  fxList.length = 0
+  happyUntilSec = 0
+  speechText = undo ? '已撤销，原来的兽崽回来了！' : '欢迎回家，' + pet.name + '！'
+  undoRestore.hidden = !previousPet
+  saveHint.textContent = '已保存到这台设备。换机前请导出备份。'
+  syncUI()
+  showToast(speechText)
+}
+
+document.getElementById('confirmRestore')!.onclick = () => {
+  restoreDialog.close()
+  if (proposed) replaceOwn(proposed, false)
+  proposed = null
+}
+document.getElementById('cancelRestore')!.onclick = () => restoreDialog.close()
+document.getElementById('bringLook')!.onclick = () => proposeChange()
+undoRestore.onclick = () => {
+  if (miniGame.active) return showToast('请先结束小游戏')
+  if (previousPet) replaceOwn(previousPet, true)
+}
+
+document.getElementById('exportPet')!.onclick = () => {
+  if (visitorMode) return
+  const a = document.createElement('a')
+  const file = new Blob([serializeBackup(pet)], { type: 'application/json' })
+  a.download = 'PawGotchi-' + new Date().toISOString().slice(0,10) + '.json'
+  a.href = URL.createObjectURL(file)
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+}
+document.getElementById('importPet')!.onclick = () => backupPicker.click()
+backupPicker.onchange = async () => {
+  const file = backupPicker.files?.[0]
+  backupPicker.value = ''
+  if (!file || visitorMode) return
+  try {
+    const incoming = file.size <= MAX_BACKUP_SIZE && parseBackup(await file.text())
+    if (!incoming) throw new Error('invalid backup')
+    proposeChange(applyElapsedTime(incoming, Date.now()))
+  } catch {
+    showToast('备份格式或内容无效，当前存档未更改')
+  }
+}
+
 // Visitor exit -> back to own pet
 document.getElementById('btnAdoptMine')!.onclick = () => {
+  miniGame.active = false
+  pauseGame(false)
+  resetKeys()
+  fxList.length = 0
+  saveBlocked = false
   visitorMode = false
   window.history.replaceState(null, '', window.location.pathname)
   pet = loadInitialPet()
@@ -513,14 +665,63 @@ document.getElementById('btnShare')!.onclick = async () => {
     )
     showToast('🔗 已复制云串门链接！发给好友来摸摸你的崽')
   } catch {
-    showToast('复制失败')
+    const field = document.getElementById('linkFallback') as HTMLInputElement
+    field.hidden = false
+    field.value = url
+    field.select()
+    showToast('请手动复制串门链接')
   }
 }
 
-// Main 60fps loop (auto-pauses when tab hidden -> 0% background CPU!)
+// While idle, render at 8 fps (2 asleep). No idle loop for reduced motion.
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 let lastTs = performance.now()
+let inView = true
+let timer = 0
+let paused = false
+const pauseButton = document.getElementById('pauseGame')!
+function resetKeys() {
+  keysHeld.left = false
+  keysHeld.right = false
+}
+function halt() {
+  clearTimeout(timer)
+  resetKeys()
+}
+function refresh() {
+  clearTimeout(timer)
+  if (!inView || document.hidden || paused) return
+  lastTs = performance.now()
+  timer = window.setTimeout(() => tick(performance.now()), 0)
+}
+function requestNext() {
+  clearTimeout(timer)
+  if (!inView || document.hidden || paused || (!miniGame.active && reduced.matches)) return
+  const delay = miniGame.active ? 32 : fxList.length ? 50 : pet.sleeping ? 500 : 125
+  timer = window.setTimeout(() => tick(performance.now()), delay)
+}
+function pauseGame(value: boolean) {
+  paused = value
+  pauseButton.textContent = paused ? '继续小游戏' : '暂停'
+  if (paused) halt()
+  else refresh()
+}
+pauseButton.onclick = () => pauseGame(!paused)
+document.addEventListener('visibilitychange', () => document.hidden ? halt() : refresh())
+window.addEventListener('pagehide', halt)
+window.addEventListener('pageshow', refresh)
+window.addEventListener('blur', resetKeys)
+reduced.addEventListener('change', refresh)
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(entries => {
+    inView = entries[entries.length - 1].isIntersecting
+    if (inView) refresh()
+    else halt()
+  }).observe(lcdCanvas)
+}
 function tick(now: number) {
-  const dt = Math.min(0.05, (now - lastTs) / 1000)
+  if (!inView || paused || document.hidden) return
+  const dt = Math.min(.1, (now - lastTs) / 1000)
   lastTs = now
 
   if (!document.hidden) {
@@ -573,11 +774,12 @@ function tick(now: number) {
       }
     }
 
-    renderLcdFrame(lcdCtx, pet, now / 1000, fxList, miniGame, happyUntilSec)
+    const still = reduced.matches && !miniGame.active
+    if (still) fxList.length = 0
+    renderLcdFrame(lcdCtx, pet, still ? 0 : now / 1000, fxList, miniGame, still ? 0 : happyUntilSec)
   }
 
-  requestAnimationFrame(tick)
+  requestNext()
 }
 
 syncUI()
-requestAnimationFrame(tick)

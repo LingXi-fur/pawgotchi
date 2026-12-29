@@ -376,6 +376,8 @@ export function encodePetToken(state: PetState): string {
 }
 
 export function decodePetToken(token: string): PetState | null {
+  if (token.length > 2048) return null
+  const color = (c: unknown, fallback: string) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : fallback
   const bytes = fromBase64Url(token.trim())
   if (!bytes) return null
   try {
@@ -385,14 +387,14 @@ export function decodePetToken(token: string): PetState | null {
     const base = createDefaultPet(obj.s as PetSpeciesId)
     return {
       ...base,
-      name: typeof obj.n === 'string' && obj.n.trim() ? obj.n.slice(0, 14) : base.name,
-      furColor: typeof obj.f === 'string' ? obj.f : base.furColor,
-      accentColor: typeof obj.a === 'string' ? obj.a : base.accentColor,
-      eyeL: typeof obj.l === 'string' ? obj.l : base.eyeL,
-      eyeR: typeof obj.r === 'string' ? obj.r : base.eyeR,
+      name: typeof obj.n === 'string' && obj.n.trim() ? obj.n.replace(/[\u0000-\u001f]/g, ' ').slice(0, 14) : base.name,
+      furColor: color(obj.f, base.furColor),
+      accentColor: color(obj.a, base.accentColor),
+      eyeL: color(obj.l, base.eyeL),
+      eyeR: color(obj.r, base.eyeR),
       shellId: SHELL_THEMES.some((th) => th.id === obj.h) ? String(obj.h) : base.shellId,
-      exp: Math.max(0, Math.min(9999, Number(obj.e) || 0)),
-      boops: Math.max(0, Math.min(99999, Number(obj.b) || 0)),
+      exp: Math.max(0, Math.min(9999, Math.round(Number(obj.e) || 0))),
+      boops: Math.max(0, Math.min(99999, Math.round(Number(obj.b) || 0))),
     }
   } catch {
     return null
